@@ -373,7 +373,7 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
       jaspResults[["summaryPlotScale"]]$dependOn(c(
         "vSummaryPlot", "vScale", "summaryScaleMainType", "summaryScaleRaindrops", "summaryScaleDensline",
         "summaryScaleQQ", "summaryScaleTimeSeries", "summaryScaleTimeSeriesDots", "summaryScaleNumbers",
-        "summaryScaleOutlierLabels",
+        "summaryScaleOutlierLabels", "summaryScaleOutlierLabelsMax",
         "colorPalette", "quantilesType"
       ))
       jaspResults[["summaryPlotScale"]]$position <- 20
@@ -3372,11 +3372,14 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
 
 # Outliers by the 1.5 * IQR rule of the box plot. Returns list(n, labelled, note): the number of outliers, the indices
 # (into `variable`) of the at most `maxLabels` ones furthest from the median, and a note when not all are labelled.
-.descriptivesSummaryScaleOutliers <- function(variable, q, w, maxLabels = 10) {
+.descriptivesSummaryScaleOutliers <- function(variable, q, w, maxLabels) {
   outliers <- which(variable < w[["lo"]] | variable > w[["hi"]])
   outliers <- outliers[order(abs(variable[outliers] - q[["median"]]), decreasing = TRUE)]
   n        <- length(outliers)
-  note     <- if (n > maxLabels) gettextf("Row numbers of the %1$i most extreme of %2$i outliers", maxLabels, n)
+  note     <- if (n > maxLabels) {
+    if (maxLabels == 1) gettextf("Row number of the most extreme of %1$i outliers", n)
+    else                gettextf("Row numbers of the %1$i most extreme of %2$i outliers", maxLabels, n)
+  }
 
   return(list(n = n, labelled = outliers[seq_len(min(n, maxLabels))], note = note))
 }
@@ -3523,7 +3526,7 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
 
   # row numbers of the outliers, below the points
   xLower   <- if (showDrops) 0.92 else 1.05
-  outliers <- .descriptivesSummaryScaleOutliers(valid, q, w)
+  outliers <- .descriptivesSummaryScaleOutliers(valid, q, w, maxLabels = options[["summaryScaleOutlierLabelsMax"]])
   if (isTRUE(options[["summaryScaleOutlierLabels"]]) && outliers$n > 0) {
     labelTop <- if (showDrops) 0.945 else 1.06
     xLower   <- labelTop - 0.17
@@ -3710,7 +3713,7 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
 
   # optionally label the (most extreme) outliers with their row number
   showLabels <- isTRUE(options[["summaryScaleOutlierLabels"]])
-  outliers   <- .descriptivesSummaryScaleOutliers(variable, q, w)
+  outliers   <- .descriptivesSummaryScaleOutliers(variable, q, w, maxLabels = options[["summaryScaleOutlierLabelsMax"]])
   labelled   <- df[if (showLabels) outliers$labelled else integer(0), ]
   labelled$high <- labelled$y > q[["median"]]
 

@@ -868,7 +868,17 @@ Form
 					{
 						name: "summaryScaleOutlierLabels"
 						label: qsTr("Label outliers with row numbers")
-						info: qsTr("Labels the outliers in the raincloud plot and the time series plot with their row number. At most 10 outliers are labelled, the ones furthest from the median.")
+						info: qsTr("Labels the outliers in the raincloud plot and the time series plot with their row number.")
+
+						IntegerField
+						{
+							name: "summaryScaleOutlierLabelsMax"
+							label: qsTr("Maximum number of labels")
+							info: qsTr("If there are more outliers than this, only the most extreme ones (furthest from the median) are labelled.")
+							defaultValue: 10
+							min: 1
+							max: 20
+						}
 					}
 
 
