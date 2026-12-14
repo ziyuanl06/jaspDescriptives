@@ -861,7 +861,7 @@ Form
 					CheckBox
 					{
 						name: "summaryScaleNumbers"
-						label: qsTr("Show numbers")
+						label: qsTr("Show descriptives")
 					}
 
 					CheckBox
