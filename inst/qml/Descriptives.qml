@@ -864,6 +864,13 @@ Form
 						label: qsTr("Show numbers")
 					}
 
+					CheckBox
+					{
+						name: "summaryScaleOutlierLabels"
+						label: qsTr("Label outliers with row numbers")
+						info: qsTr("Labels the outliers in the raincloud plot and the time series plot with their row number. At most 10 outliers are labelled, the ones furthest from the median.")
+					}
+
 
 				}
 			}

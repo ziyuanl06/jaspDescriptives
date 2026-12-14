@@ -373,6 +373,7 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
       jaspResults[["summaryPlotScale"]]$dependOn(c(
         "vSummaryPlot", "vScale", "summaryScaleMainType", "summaryScaleRaindrops", "summaryScaleDensline",
         "summaryScaleQQ", "summaryScaleTimeSeries", "summaryScaleTimeSeriesDots", "summaryScaleNumbers",
+        "summaryScaleOutlierLabels",
         "colorPalette", "quantilesType"
       ))
       jaspResults[["summaryPlotScale"]]$position <- 20
@@ -3253,16 +3254,18 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
       next
     }
 
+    # the row names keep the original row numbers when a filter is active
+    rowNumbers <- as.integer(row.names(dataset))
+
     main <- if (options[["summaryScaleMainType"]] == "rain") {
-      .descriptivesSummaryScaleRaincloud(variable, options, mainWidth)
+      .descriptivesSummaryScaleRaincloud(variable, options, mainWidth, rowNumbers = rowNumbers)
     } else {
       .descriptivesSummaryScaleHistogram(variable, options, mainWidth)
     }
 
     panels <- list()
     if (showPanels[["timeSeries"]])
-      panels[["timeSeries"]] <- .descriptivesSummaryScaleTimeSeries(variable, options, variableName,
-                                                                     rowNumbers = as.integer(row.names(dataset)))
+      panels[["timeSeries"]] <- .descriptivesSummaryScaleTimeSeries(variable, options, variableName, rowNumbers = rowNumbers)
     if (showPanels[["qq"]])         panels[["qq"]]         <- .descriptivesSummaryScaleQQ(variable, options)
     if (showPanels[["numbers"]])    panels[["numbers"]]    <- .descriptivesSummaryScalePanel(variable, options)
 
@@ -3367,6 +3370,17 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
   return(stats::setNames(c(lo, hi), c("lo", "hi")))
 }
 
+# Outliers by the 1.5 * IQR rule of the box plot. Returns list(n, labelled, note): the number of outliers, the indices
+# (into `variable`) of the at most `maxLabels` ones furthest from the median, and a note when not all are labelled.
+.descriptivesSummaryScaleOutliers <- function(variable, q, w, maxLabels = 10) {
+  outliers <- which(variable < w[["lo"]] | variable > w[["hi"]])
+  outliers <- outliers[order(abs(variable[outliers] - q[["median"]]), decreasing = TRUE)]
+  n        <- length(outliers)
+  note     <- if (n > maxLabels) gettextf("Row numbers of the %1$i most extreme of %2$i outliers", maxLabels, n)
+
+  return(list(n = n, labelled = outliers[seq_len(min(n, maxLabels))], note = note))
+}
+
 # Width (mm) of a label: ~0.52 * fontSize per character (measured) plus 0.6 mm spacing
 .descriptivesSummaryScaleLabelMM <- function(weightedNchar, fontSize) weightedNchar * fontSize * 0.52 + 0.6
 
@@ -3449,8 +3463,10 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
 }
 
 # Raincloud plot: density, box plot and optional raindrops
-.descriptivesSummaryScaleRaincloud <- function(variable, options, mainWidthPx = 576) {
-  valid <- na.omit(variable)
+.descriptivesSummaryScaleRaincloud <- function(variable, options, mainWidthPx = 576, rowNumbers = seq_along(variable)) {
+  # drop the row numbers of the missing values too, so they stay aligned with the values
+  rowNumbers <- rowNumbers[!is.na(variable)]
+  valid      <- variable[!is.na(variable)]
   df    <- data.frame(y = valid, x = factor(1))
   q     <- .descriptivesSummaryScaleQuartiles(variable, options)
   w     <- .descriptivesSummaryScaleWhiskers(variable, q)
@@ -3474,13 +3490,16 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
       # raindrops are drawn below instead, to colour the outliers
       point.args   = list(alpha = 0))
 
+  # where the outliers are drawn: on the box plot, or jittered with the raindrops
+  pointX <- rep(1.08, length(valid))
+
   if (showDrops) {
-    pointsDf <- data.frame(x = factor(1), y = valid, outlier = valid < w[["lo"]] | valid > w[["hi"]])
-    # same jitter as ggrain's default
+    # jittered here and not by position_jitter(), because the outlier labels need the same positions
+    pointX   <- 1 + withr::with_seed(42, stats::runif(length(valid), -0.04, 0.04))
+    pointsDf <- data.frame(x = pointX, y = valid, outlier = valid < w[["lo"]] | valid > w[["hi"]])
     p <- p +
       ggplot2::geom_point(data = pointsDf, ggplot2::aes(x = x, y = y, colour = outlier),
-                          position = ggplot2::position_jitter(width = 0.04, height = 0, seed = 42),
-                          alpha = .6, size = 1.5, show.legend = FALSE) +
+                          alpha = .6, size = 1.5, show.legend = FALSE, inherit.aes = FALSE) +
       ggplot2::scale_colour_manual(values = c(`FALSE` = base, `TRUE` = "#D55E00"))
   }
 
@@ -3502,17 +3521,34 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
                                fill = "white", alpha = .8, linewidth = 0, inherit.aes = FALSE) +
     ggplot2::scale_size_identity()
 
+  # row numbers of the outliers, below the points
+  xLower   <- if (showDrops) 0.92 else 1.05
+  outliers <- .descriptivesSummaryScaleOutliers(valid, q, w)
+  if (isTRUE(options[["summaryScaleOutlierLabels"]]) && outliers$n > 0) {
+    labelTop <- if (showDrops) 0.945 else 1.06
+    xLower   <- labelTop - 0.13
+    outLabs  <- data.frame(x = pointX[outliers$labelled], y = valid[outliers$labelled], label = rowNumbers[outliers$labelled])
+    p <- p +
+      ggrepel::geom_text_repel(data = outLabs, ggplot2::aes(x = x, y = y, label = label), inherit.aes = FALSE,
+                               nudge_x = labelTop - 0.03 - outLabs$x, xlim = c(xLower, labelTop), size = 3.5,
+                               colour = "#D55E00", segment.colour = "grey50", segment.size = .3,
+                               min.segment.length = .2, box.padding = .15, point.padding = .1, seed = 1,
+                               max.overlaps = Inf) +
+      ggplot2::labs(caption = outliers$note)
+  }
+
   # small expansions, otherwise coord_flip(xlim) leaves an empty band under the raindrops
   p <- p +
     ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = c(0.02, 0.02))) +
     ggplot2::scale_y_continuous(breaks = yBreaks, limits = range(yBreaks), expand = ggplot2::expansion(mult = 0.02)) +
     # clip = "off" so a label at the axis edge is not cut off
-    ggplot2::coord_flip(xlim = c(if (showDrops) 0.92 else 1.05, 1.54), clip = "off") +
+    ggplot2::coord_flip(xlim = c(xLower, 1.54), clip = "off") +
     ggplot2::labs(x = NULL, y = NULL) +
     jaspGraphs::geom_rangeframe(sides = "b") +
     jaspGraphs::themeJaspRaw() +
     # left/right margins so the outer tick labels are not clipped
     ggplot2::theme(axis.text.y = ggplot2::element_blank(), axis.ticks.y = ggplot2::element_blank(),
+                   plot.caption = ggplot2::element_text(size = 12, hjust = 0.5),
                    plot.margin = ggplot2::margin(l = 14, r = 14, t = 2, b = 2))
 
   return(p)
@@ -3665,12 +3701,10 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
                                    size = 1.5, stroke = .3)
   }
 
-  # outliers labelled with their row number, at most `maxLabels` (the most extreme ones)
-  maxLabels <- 10
-  outliers  <- df[!is.na(df$outlier) & df$outlier, ]
-  outliers  <- outliers[order(abs(outliers$y - q[["median"]]), decreasing = TRUE), ]
-  nOutliers <- nrow(outliers)
-  labelled  <- outliers[seq_len(min(nOutliers, maxLabels)), ]
+  # optionally label the (most extreme) outliers with their row number
+  showLabels <- isTRUE(options[["summaryScaleOutlierLabels"]])
+  outliers   <- .descriptivesSummaryScaleOutliers(variable, q, w)
+  labelled   <- df[if (showLabels) outliers$labelled else integer(0), ]
   labelled$high <- labelled$y > q[["median"]]
 
   yBreaks <- jaspGraphs::getPrettyAxisBreaks(na.omit(variable))
@@ -3686,8 +3720,8 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
                                       box.padding = .15, point.padding = .1, seed = 1, max.overlaps = Inf)
   }
 
-  if (nOutliers > maxLabels)
-    p <- p + ggplot2::labs(subtitle = gettextf("Row numbers of the %1$i most extreme of %2$i outliers", maxLabels, nOutliers)) +
+  if (showLabels && !is.null(outliers$note))
+    p <- p + ggplot2::labs(subtitle = outliers$note) +
       ggplot2::theme(plot.subtitle = ggplot2::element_text(size = 12, hjust = 0.5, margin = ggplot2::margin(b = 4)))
 
   # the axis ends at the last row; drop the pretty break before it when the two labels would overlap
