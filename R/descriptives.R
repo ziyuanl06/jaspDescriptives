@@ -3526,15 +3526,22 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
   outliers <- .descriptivesSummaryScaleOutliers(valid, q, w)
   if (isTRUE(options[["summaryScaleOutlierLabels"]]) && outliers$n > 0) {
     labelTop <- if (showDrops) 0.945 else 1.06
-    xLower   <- labelTop - 0.13
+    xLower   <- labelTop - 0.17
     outLabs  <- data.frame(x = pointX[outliers$labelled], y = valid[outliers$labelled], label = rowNumbers[outliers$labelled])
+    outLabs  <- outLabs[order(outLabs$y), ]
+    # start on two alternating rows when neighbouring labels would overlap on one
+    mmPerUnit <- (mainWidthPx / 96) * 25.4 * 0.9 / diff(range(yBreaks))
+    tooClose  <- any(diff(outLabs$y) * mmPerUnit < .descriptivesSummaryScaleLabelMM(max(nchar(outLabs$label)), 3.5))
+    labelX    <- labelTop - if (tooClose) rep_len(c(0.03, 0.11), nrow(outLabs)) else 0.03
     p <- p +
       ggrepel::geom_text_repel(data = outLabs, ggplot2::aes(x = x, y = y, label = label), inherit.aes = FALSE,
-                               nudge_x = labelTop - 0.03 - outLabs$x, xlim = c(xLower, labelTop), size = 3.5,
+                               nudge_x = labelX - outLabs$x, size = 3.5,
+                               # both limits are needed, with coord_flip() ggrepel ignores them if one is missing
+                               xlim = c(xLower, labelTop), ylim = range(yBreaks) + c(-.05, .05) * diff(range(yBreaks)),
                                colour = "#D55E00", segment.colour = "grey50", segment.size = .3,
                                min.segment.length = .2, box.padding = .15, point.padding = .1, seed = 1,
                                max.overlaps = Inf) +
-      ggplot2::labs(caption = outliers$note)
+      ggplot2::labs(subtitle = outliers$note)
   }
 
   # small expansions, otherwise coord_flip(xlim) leaves an empty band under the raindrops
@@ -3548,7 +3555,7 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
     jaspGraphs::themeJaspRaw() +
     # left/right margins so the outer tick labels are not clipped
     ggplot2::theme(axis.text.y = ggplot2::element_blank(), axis.ticks.y = ggplot2::element_blank(),
-                   plot.caption = ggplot2::element_text(size = 12, hjust = 0.5),
+                   plot.subtitle = ggplot2::element_text(size = 10, hjust = 0.5, margin = ggplot2::margin(b = 4)),
                    plot.margin = ggplot2::margin(l = 14, r = 14, t = 2, b = 2))
 
   return(p)
@@ -3722,7 +3729,7 @@ DescriptivesInternal <- function(jaspResults, dataset, options) {
 
   if (showLabels && !is.null(outliers$note))
     p <- p + ggplot2::labs(subtitle = outliers$note) +
-      ggplot2::theme(plot.subtitle = ggplot2::element_text(size = 12, hjust = 0.5, margin = ggplot2::margin(b = 4)))
+      ggplot2::theme(plot.subtitle = ggplot2::element_text(size = 10, hjust = 0.5, margin = ggplot2::margin(b = 4)))
 
   # the axis ends at the last row; drop the pretty break before it when the two labels would overlap
   tBreaks <- pretty(c(0, tMax), n = 4)
