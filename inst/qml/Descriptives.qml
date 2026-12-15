@@ -802,11 +802,11 @@ Form
 						RowLayout
 						{
 							spacing: 200
-							RadioButton 
-							{ 
-								value: "rain";		
-								label: qsTr("Raincloud");	
-								checked: true 
+							RadioButton
+							{
+								value: "rain";
+								label: qsTr("Raincloud");
+								checked: true
 
 								CheckBox
 								{
@@ -815,10 +815,10 @@ Form
 								}
 							}
 
-							RadioButton 
-							{ 
-								value: "hist";		
-								label: qsTr("Histogram") 
+							RadioButton
+							{
+								value: "hist";
+								label: qsTr("Histogram")
 
 								CheckBox
 								{
@@ -827,7 +827,7 @@ Form
 								}
 							}
 						}
-						
+
 					}
 
 					Group
@@ -877,7 +877,7 @@ Form
 							info: qsTr("If there are more outliers than this, only the most extreme ones (furthest from the median) are labelled.")
 							defaultValue: 10
 							min: 1
-							max: 20
+							max: 100
 						}
 					}
 
